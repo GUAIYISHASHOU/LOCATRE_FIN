@@ -100,25 +100,47 @@ class MacroTransformerSA(nn.Module):
 def read_input_bin(path: Path):
     with open(path, "rb") as f:
         header = f.read(16)
+        if len(header) != 16:
+            raise RuntimeError("input_bin header size mismatch")
         K, C, H, W = np.frombuffer(header, dtype=np.int32, count=4)
         buf = f.read()
-    arr = np.frombuffer(buf, dtype=np.uint8)
-    if arr.size != K*C*H*W:
-        raise RuntimeError("input_bin size mismatch")
-    patches = arr.reshape(K, C, H, W).astype(np.float32) / 255.0
-    return patches
+    base = int(K) * int(C) * int(H) * int(W)
+    if len(buf) < base:
+        raise RuntimeError("input_bin size too small")
+    patch_buf = memoryview(buf)[:base]
+    patches = np.frombuffer(patch_buf, dtype=np.uint8).reshape(int(K), int(C), int(H), int(W)).astype(np.float32) / 255.0
+    extra = len(buf) - base
+    geoms_raw = None
+    if extra > 0:
+        if extra % (4 * int(K)) != 0:
+            raise RuntimeError("input_bin geom size mismatch")
+        G_raw = extra // (4 * int(K))
+        geom_buf = memoryview(buf)[base:]
+        geoms_raw = np.frombuffer(geom_buf, dtype=np.float32).reshape(int(K), int(G_raw))
+    return patches, geoms_raw
 
 @torch.no_grad()
-def run_inference(patches: np.ndarray, mdls, device: str, G: int, cal):
+def run_inference(patches: np.ndarray, geoms_raw: np.ndarray, mdls, device: str,
+                  G: int, mean: np.ndarray, std: np.ndarray, cal):
     K = patches.shape[0]
     patches_t = torch.from_numpy(patches[None, ...]).to(device)
-    geoms_norm = torch.zeros((1, K, G), dtype=torch.float32, device=device)
+
+    geoms_norm = np.zeros((K, G), dtype=np.float32)
+    if geoms_raw is not None:
+        if geoms_raw.shape[1] == G:
+            geoms_norm = (geoms_raw.astype(np.float32) - mean) / std
+        elif geoms_raw.shape[1] == 7:
+            raw = geoms_raw.astype(np.float32)
+            idx_map = [0, 1, 4, 10, 12, 18, 16]
+            for src, dst in enumerate(idx_map):
+                geoms_norm[:, dst] = (raw[:, src] - mean[dst]) / std[dst]
+    geoms_t = torch.from_numpy(geoms_norm[None, ...]).to(device)
     num_tok = torch.tensor([K], dtype=torch.long, device=device)
 
     pred_logvars = []
     q_probs = []
     for mdl in mdls:
-        lv, ql = mdl(patches_t, geoms_norm, num_tok)
+        lv, ql = mdl(patches_t, geoms_t, num_tok)
         pred_logvars.append(lv.detach().cpu().numpy())
         q_probs.append(torch.sigmoid(ql).detach().cpu().numpy())
     pred_logvars = np.mean(np.stack(pred_logvars, axis=0), axis=0)
@@ -154,7 +176,9 @@ def main():
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     stats = np.load(args.geom_stats)
-    G = int(stats["mean"].shape[0])
+    mean = stats["mean"].astype(np.float32)
+    std = stats["std"].astype(np.float32)
+    G = int(mean.shape[0])
 
     mdls = []
     for i in range(5):
@@ -192,8 +216,8 @@ def main():
                     continue
                 if key in seen:
                     continue
-                patches = read_input_bin(p)
-                vx, vy, q = run_inference(patches, mdls, device, G, cal)
+                patches, geoms_raw = read_input_bin(p)
+                vx, vy, q = run_inference(patches, geoms_raw, mdls, device, G, mean, std, cal)
                 tmp_path = out_txt.with_suffix(".txt.tmp")
                 with open(tmp_path, "w", encoding="utf-8") as f:
                     K = patches.shape[0]

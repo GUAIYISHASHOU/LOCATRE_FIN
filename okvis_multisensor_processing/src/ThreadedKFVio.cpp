@@ -129,6 +129,10 @@ void ThreadedKFVio::init() {
     srcEnum = okvis::Estimator::PerKeySigmaSource::Size;
   }
   estimator_.setPerKeySigmaSource(srcEnum);
+  estimator_.setVisUseSigmaFromNN(parameters_.vis.useSigmaFromNN);
+  estimator_.setVisUseQ(parameters_.vis.useQ);
+  estimator_.setVisQDropThreshold(parameters_.vis.q_drop_th);
+  estimator_.setVisQWeightMin(parameters_.vis.q_weight_min);
   
   // set up windows so things don't crash on Mac OS
   if(parameters_.visualization.displayImages){

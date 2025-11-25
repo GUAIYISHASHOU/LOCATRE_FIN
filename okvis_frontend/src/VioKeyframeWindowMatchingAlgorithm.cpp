@@ -316,11 +316,11 @@ bool VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::verifyMatch(
       Eigen::Matrix2d tmp;
       bool gotA = estimator_->getVisObsInfo(mfIdA_, camIdA_, indexA, tmp, &qA);
       bool gotB = estimator_->getVisObsInfo(mfIdB_, camIdB_, indexB, tmp, &qB);
-      if (gotA || gotB) {
+      if (estimator_->visUseQ() && (gotA || gotB)) {
         double q_eff = std::min(qA, qB);
-        const double q_match_min = 0.20;
+        const double q_match_min = estimator_->visQDropThreshold();
         if (q_eff < q_match_min) {
-          return false; // low-confidence match rejected
+          return false;
         }
       }
     }

@@ -28,13 +28,58 @@
 *.app
 
 # Build directories
-build/
-build_wsl/
+/build/
+/build_wsl/
+/build_wsl_vis/
+/build_wsl_q_vis_imu/
+/build_wsl_imu/
+
+# Datasets, models, and generated assets (should stay local)
+/imu_uncertainty/acc_*/
+/imu_uncertainty/gyr_*/
+/imu_uncertainty/tmp/
+/imu_uncertainty/__pycache__/
+/imu_uncertainty/**/__pycache__/
+/imu_uncertainty/**/runs/
+/imu_uncertainty/**/*.pt
+/imu_uncertainty/**/*.npz
+/imu_uncertainty/**/*.json
+/imu_uncertainty/**/*.log
+/imu_uncertainty/**/*.txt
+!/imu_uncertainty/
+!/imu_uncertainty/**/*.py
+/vis_uncertainty/MH_*/
+/vis_uncertainty/V*/
+/vis_uncertainty/vis_mh/
+/vis_uncertainty/tmp/
+/vis_uncertainty/frames/
+/vis_uncertainty/vis_server.log
+/vis_uncertainty/*/oof_train.log
+/vis_uncertainty/**/*.pt
+/vis_uncertainty/**/*.npz
+/vis_uncertainty/**/*.json
+/vis_uncertainty/**/*.png
+!/vis_uncertainty/
+!/vis_uncertainty/**/*.py
+/mono_cam0/
+/mono_cam1/
+
+# Neural network inference caches and logs
+imu_uncertainty/tmp/
+vis_uncertainty/tmp/
+vis_uncertainty/frames/
+vis_uncertainty/vis_server.log
+vis_uncertainty/*/oof_train.log
+
+# Neural network model checkpoints (large files, not necessary to version)
+imu_uncertainty/imu_mh/**/best*.pt
+vis_uncertainty/*/fold*/best*.pt
 
 # Docu
 documentation/html/
+
 imu.txt
 okvins.txt
-vis.txt
+#vis.txt
 完整项目改进代码计划.txt
 代码现状.txt

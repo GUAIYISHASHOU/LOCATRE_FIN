@@ -294,6 +294,8 @@ struct VioParameters {
   DifferentialPressureSensorParameters differential; ///< Differential pressure sensor parameters.
   WindParameters wind;  ///< Wind parameters.
   PublishingParameters publishing; ///< Publishing parameters.
+  struct Nn { bool enableVisNN = true; bool enableImuNN = false; double imuSigmaMinFactor = 0.5; double imuSigmaMaxFactor = 10.0; double imuEmaHalfLifeMs = 15.0; double imuRatioLimit = 2.0; std::string imuOutputType = "density"; } nn;
+  struct Vis { bool useSigmaFromNN = true; bool useQ = true; double q_drop_th = 0.20; double q_weight_min = 0.10; } vis;
   struct Matching { bool usePerKeySigma2D2D = false; std::string perKeySigmaSource = "constant"; } matching;
 };
 

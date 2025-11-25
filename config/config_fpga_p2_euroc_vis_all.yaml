@@ -1,0 +1,113 @@
+%YAML:1.0
+cameras:
+     - {T_SC:
+        [ 0.0148655429818, -0.999880929698, 0.00414029679422, -0.0216401454975,
+          0.999557249008, 0.0149672133247, 0.025715529948, -0.064676986768,
+          -0.0257744366974, 0.00375618835797, 0.999660727178, 0.00981073058949,
+           0.0, 0.0, 0.0, 1.0],
+        image_dimension: [752, 480],
+        distortion_coefficients: [-0.28340811217, 0.0739590738929, 0.000193595028569, 1.76187114545e-05],
+        distortion_type: radialtangential,
+        focal_length: [458.654880721, 457.296696463],
+        principal_point: [367.215803962, 248.37534061]}
+
+     - {T_SC:
+        [ 0.0125552670891, -0.999755099723, 0.0182237714554, -0.0198435579556,
+          0.999598781151, 0.0130119051815, 0.0251588363115, 0.0453689425024,
+          -0.0253898008918, 0.0179005838253, 0.999517347078, 0.00786212447038,
+           0.0, 0.0, 0.0, 1.0],
+        image_dimension: [752, 480],
+        distortion_coefficients: [-0.283683654496, 0.0745128430929, -0.000104738949098, -3.55590700274e-05],
+        distortion_type: radialtangential,
+        focal_length: [457.587426604, 456.13442556],
+        principal_point: [379.99944652, 255.238185386]}
+
+
+camera_params:
+    camera_rate: 20
+    sigma_absolute_translation: 0.0
+    sigma_absolute_orientation: 0.0
+    sigma_c_relative_translation: 0.0
+    sigma_c_relative_orientation: 0.0
+    timestamp_tolerance: 0.005
+
+imu_params:
+    a_max: 176.0
+    g_max: 7.8
+    sigma_g_c: 12.0e-4
+    sigma_a_c: 8.0e-3
+    sigma_bg: 0.03
+    sigma_ba: 0.1
+    sigma_gw_c: 4.0e-6
+    sigma_aw_c: 4.0e-5
+    tau: 3600.0
+    g: 9.81007
+    a0: [ 0.0, 0.0, 0.0 ]
+    imu_rate: 200
+    T_BS:
+        [1.0000, 0.0000, 0.0000, 0.0000,
+         0.0000, 1.0000, 0.0000, 0.0000,
+         0.0000, 0.0000, 1.0000, 0.0000,
+         0.0000, 0.0000, 0.0000, 1.0000]
+
+numKeyframes: 5
+numImuFrames: 3
+
+ceres_options:
+    minIterations: 3
+    maxIterations: 10
+    timeLimit: 0.035
+
+detection_options:
+    threshold: 40.0
+    octaves: 0
+    maxNoKeypoints: 400
+
+imageDelay: 0.0
+
+displayImages: false
+
+useDriver: true
+
+publishing_options:
+    publish_rate: 200
+    publishLandmarks: true
+    landmarkQualityThreshold: 1.0e-2
+    maximumLandmarkQuality: 0.05
+    maxPathLength: 20
+    publishImuPropagatedState: true
+    T_Wc_W:
+        [1.0000, 0.0000, 0.0000, 0.0000,
+         0.0000, 1.0000, 0.0000, 0.0000,
+         0.0000, 0.0000, 1.0000, 0.0000,
+         0.0000, 0.0000, 0.0000, 1.0000]
+    trackedBodyFrame: B
+    velocitiesFrame: Wc
+
+vis_uncertainty:
+    enabled: false
+    root: "./vis_uncertainty"
+    calibrator: "./vis_uncertainty/calibrator_oof.json"
+    q_drop_th: 0.20
+    logv_min: -5.0
+    logv_max: 2.0
+    frames_dir: "./vis_uncertainty/frames"
+
+vis:
+    useSigmaFromNN: true
+    useQ: true
+    q_drop_th: 0.20
+    q_weight_min: 0.50
+
+matching:
+    usePerKeySigma2D2D: false
+    perKeySigmaSource: constant
+
+nn:
+    enableVisNN: true
+    enableImuNN: false
+    imuOutputType: density
+    imuSigmaMinFactor: 0.5
+    imuSigmaMaxFactor: 10.0
+    imuEmaHalfLifeMs: 15.0
+    imuRatioLimit: 2.0

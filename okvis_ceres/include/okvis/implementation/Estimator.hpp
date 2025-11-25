@@ -65,13 +65,23 @@ template<class GEOMETRY_TYPE>
     std::lock_guard<std::mutex> lock(visObsInfoMutex_);
     auto itInfo = visObsInfoCache_.find(kid);
     if (itInfo != visObsInfoCache_.end()) {
-      const Eigen::Matrix2d& Sigma = itInfo->second.Sigma_px;
-      information = Sigma.inverse();
-      double qv = itInfo->second.q;
-      double qWeightMin = 0.10;
-      if (qv < qWeightMin) qv = qWeightMin;
-      if (qv > 1.0) qv = 1.0;
-      qWeight = qv;
+      if (visUseSigmaFromNN_) {
+        const Eigen::Matrix2d& Sigma = itInfo->second.Sigma_px;
+        information = Sigma.inverse();
+      } else {
+        double size = 1.0;
+        multiFramePtr->getKeypointSize(camIdx, keypointIdx, size);
+        information *= 64.0 / (size * size);
+      }
+      if (visUseQ_) {
+        double qv = itInfo->second.q;
+        double qWeightMin = visQWeightMin_;
+        if (qv < qWeightMin) qv = qWeightMin;
+        if (qv > 1.0) qv = 1.0;
+        qWeight = qv;
+      } else {
+        qWeight = 1.0;
+      }
     } else {
       double size = 1.0;
       multiFramePtr->getKeypointSize(camIdx, keypointIdx, size);

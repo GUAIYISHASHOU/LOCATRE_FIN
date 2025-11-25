@@ -46,10 +46,12 @@
 #include <fstream>
 #include <stdlib.h>
 #include <memory>
+#include <string>
 #include <functional>
 #include <atomic>
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <vector>
 #include <sstream>
 #include <cmath>
@@ -209,11 +211,283 @@ class PoseViewer
 static std::atomic_bool g_stop(false);
 static void sigint_handler(int){ g_stop.store(true); }
 
+namespace {
+
+struct NullSchedule : public okvis::ceres::ImuNoiseSchedule {
+  bool query(const okvis::Time& t0, const okvis::Time& t1,
+             Eigen::Vector3d* sigma_g_c,
+             Eigen::Vector3d* sigma_a_c,
+             Eigen::Vector3d* alpha_g_out = nullptr,
+             Eigen::Vector3d* alpha_a_out = nullptr) const override {
+    return false;
+  }
+};
+
+class PerAxisTableSchedule : public okvis::ceres::ImuNoiseSchedule {
+ public:
+  struct Interval {
+    okvis::Time t0;
+    okvis::Time t1;
+    Eigen::Vector3d sgg; // [rad/s]/sqrt(Hz)
+    Eigen::Vector3d saa; // [m/s^2]/sqrt(Hz)
+  };
+  explicit PerAxisTableSchedule(std::vector<Interval> intervals)
+      : intervals_(std::move(intervals)) {}
+  bool query(const okvis::Time& t0, const okvis::Time& t1,
+             Eigen::Vector3d* sigma_g_c,
+             Eigen::Vector3d* sigma_a_c,
+             Eigen::Vector3d* alpha_g_out = nullptr,
+             Eigen::Vector3d* alpha_a_out = nullptr) const override {
+    size_t best = intervals_.size();
+    double bestOverlap = -1.0;
+    for (size_t i = 0; i < intervals_.size(); ++i) {
+      const okvis::Time& a0 = intervals_[i].t0;
+      const okvis::Time& a1 = intervals_[i].t1;
+      const double l = std::max(0.0, std::min((t1 - a0).toSec(), (a1 - a0).toSec()) - std::max(0.0, (t0 - a0).toSec()));
+      if (l > bestOverlap) { bestOverlap = l; best = i; }
+    }
+    if (best == intervals_.size()) return false;
+    if (sigma_g_c) *sigma_g_c = intervals_[best].sgg;
+    if (sigma_a_c) *sigma_a_c = intervals_[best].saa;
+    if (alpha_g_out) *alpha_g_out = Eigen::Vector3d::Ones();
+    if (alpha_a_out) *alpha_a_out = Eigen::Vector3d::Ones();
+    return true;
+  }
+ private:
+  std::vector<Interval> intervals_;
+};
+
+static std::string toWslPathIfNeeded(const std::string& pyCmd, const std::string& winPath) {
+    auto toWsl = [](const std::string& p) -> std::string {
+        if (p.empty()) return p;
+        if (p[0] == '/' || (p.size() > 1 && p[0] == '.' && (p[1] == '/' || p[1] == '\\'))) {
+            std::string posix = p; std::replace(posix.begin(), posix.end(), '\\', '/'); return posix;
+        }
+        if (p.size() >= 2 && p[1] == ':') {
+            char dl = (char)std::tolower(p[0]);
+            std::string rest = p.substr(2);
+            std::replace(rest.begin(), rest.end(), '\\', '/');
+            if (!rest.empty() && (rest[0] == '/' || rest[0] == '\\')) rest = rest.substr(1);
+            return std::string("/mnt/") + dl + "/" + rest;
+        }
+        std::string posix = p; std::replace(posix.begin(), posix.end(), '\\', '/'); return posix;
+    };
+    bool useWsl = (pyCmd.rfind("wsl", 0) == 0);
+    return useWsl ? toWsl(winPath) : winPath;
+}
+
+static std::shared_ptr<okvis::ceres::ImuNoiseSchedule> BuildImuScheduleFromPython(
+    const okvis::ImuMeasurementDeque& imu,
+    const okvis::Time& t0,
+    const okvis::Time& t1,
+    const okvis::VioParameters& parameters) {
+  if (imu.size() < 2) return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+  namespace fs = boost::filesystem;
+  fs::path base = fs::current_path();
+  fs::path script = base / "../imu_uncertainty/predict_once.py";
+  if (!fs::exists(script)) script = base / "imu_uncertainty/predict_once.py";
+  if (!fs::exists(script)) {
+    return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+  }
+  fs::path fold_root = base / "../imu_uncertainty/imu_mh";
+  if (!fs::exists(fold_root)) fold_root = base / "imu_uncertainty/imu_mh";
+  fs::path tmpdir = base / "../imu_uncertainty/tmp";
+  if (!fs::exists(tmpdir)) tmpdir = base / "imu_uncertainty/tmp";
+  if (!fs::exists(tmpdir)) fs::create_directories(tmpdir);
+
+  std::stringstream inBinSs; inBinSs << (tmpdir / (std::to_string(t0.sec) + "_" + std::to_string(t0.nsec) + ".bin")).string();
+  std::stringstream outTxtSs; outTxtSs << (tmpdir / (std::to_string(t0.sec) + "_" + std::to_string(t0.nsec) + ".txt")).string();
+  std::string inBin = inBinSs.str();
+  std::string outTxt = outTxtSs.str();
+
+  // Prepare per-sample arrays
+  const int K = static_cast<int>(imu.size());
+  std::vector<int64_t> tns(K);
+  std::vector<double> gx(K), gy(K), gz(K), ax(K), ay(K), az(K);
+  for (int i = 0; i < K; ++i) {
+    const okvis::ImuMeasurement& m = imu[i];
+    tns[i] = static_cast<int64_t>(m.timeStamp.sec) * 1000000000ll + static_cast<int64_t>(m.timeStamp.nsec);
+    gx[i] = m.measurement.gyroscopes[0];
+    gy[i] = m.measurement.gyroscopes[1];
+    gz[i] = m.measurement.gyroscopes[2];
+    ax[i] = m.measurement.accelerometers[0];
+    ay[i] = m.measurement.accelerometers[1];
+    az[i] = m.measurement.accelerometers[2];
+  }
+  bool okAll = false;
+
+  {
+    std::ifstream fcheckExisting(outTxt);
+    if (fcheckExisting.good()) {
+      int kread = -1;
+      fcheckExisting >> kread;
+      if (kread == K) {
+        okAll = true;
+      }
+    }
+  }
+
+  if (!okAll) {
+    // Write binary: [int32 K][int64 times K][gx K][gy K][gz K][ax K][ay K][az K]
+    try {
+      std::ofstream f(inBin, std::ios::binary);
+      int32_t Ki = K;
+      f.write(reinterpret_cast<const char*>(&Ki), sizeof(int32_t));
+      f.write(reinterpret_cast<const char*>(tns.data()), sizeof(int64_t) * K);
+      f.write(reinterpret_cast<const char*>(gx.data()), sizeof(double) * K);
+      f.write(reinterpret_cast<const char*>(gy.data()), sizeof(double) * K);
+      f.write(reinterpret_cast<const char*>(gz.data()), sizeof(double) * K);
+      f.write(reinterpret_cast<const char*>(ax.data()), sizeof(double) * K);
+      f.write(reinterpret_cast<const char*>(ay.data()), sizeof(double) * K);
+      f.write(reinterpret_cast<const char*>(az.data()), sizeof(double) * K);
+      f.close();
+    } catch(...) {
+      return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+    }
+
+    const char* pyEnv = std::getenv("OKVIS_PYTHON_CMD");
+    std::string pyCmd = pyEnv ? std::string(pyEnv) : std::string("python");
+    auto absScript = fs::absolute(script).string();
+    const char* imuFoldEnv = std::getenv("OKVIS_IMU_FOLD_ROOT");
+    std::string absFold = (imuFoldEnv && imuFoldEnv[0]) ? std::string(imuFoldEnv)
+                                                        : fs::absolute(fold_root).string();
+    auto absInBin = fs::absolute(inBin).string();
+    auto absOutTxt = fs::absolute(outTxt).string();
+    std::string scriptArg = toWslPathIfNeeded(pyCmd, absScript);
+    std::string foldArg = toWslPathIfNeeded(pyCmd, absFold);
+    std::string inArg = toWslPathIfNeeded(pyCmd, absInBin);
+    std::string outArg = toWslPathIfNeeded(pyCmd, absOutTxt);
+
+    // Daemon mode: if enabled, we do not spawn python; a resident server will write the txt.
+    bool useDaemon = false;
+    if (const char* d = std::getenv("OKVIS_NN_DAEMON")) {
+      std::string ds(d);
+      useDaemon = (ds == "1" || ds == "true" || ds == "TRUE");
+    }
+    int waitMs = 1500; // default 1.5s
+    if (const char* w = std::getenv("OKVIS_NN_WAIT_MS")) {
+      try { waitMs = std::max(0, std::stoi(w)); } catch(...) {}
+    }
+    if (!useDaemon) {
+      const char* devEnv = std::getenv("OKVIS_NN_DEVICE");
+      std::string devStr = devEnv ? std::string(devEnv) : std::string("cpu");
+      std::stringstream cmd;
+      cmd << pyCmd
+          << " \"" << scriptArg << "\""
+          << " --input_bin \"" << inArg << "\""
+          << " --fold_root \"" << foldArg << "\""
+          << " --output_txt \"" << outArg << "\""
+          << " --device " << devStr;
+      int ret = std::system(cmd.str().c_str());
+      okAll = (ret == 0);
+    } else {
+      auto t0p = std::chrono::steady_clock::now();
+      for (;;) {
+        if (boost::filesystem::exists(outTxt)) {
+          std::ifstream fcheck(outTxt);
+          int kread = -1; fcheck >> kread;
+          if (kread == K) { okAll = true; break; }
+        }
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - t0p).count() > waitMs) {
+          okAll = false; break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    }
+  }
+  if (!okAll) {
+    return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+  }
+
+  std::ifstream fi(outTxt);
+  if (!fi.good()) {
+    return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+  }
+  int Mfile = 0; fi >> Mfile;
+  int M = std::min(Mfile, (int)imu.size());
+  if (M <= 0) {
+    return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+  }
+
+  // Build interval list aligned to [t0,t1] and imu stamps
+  std::vector<PerAxisTableSchedule::Interval> intervals;
+  intervals.reserve(static_cast<size_t>(M));
+  auto toLower = [](std::string s){ std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c){return std::tolower(c);}); return s; };
+  const std::string outType = toLower(parameters.nn.imuOutputType);
+  const bool isVariance = (outType == "variance" || outType == "var" || outType == "e2" || outType == "discrete");
+  const double rateHz = parameters.imu.rate > 0 ? (double)parameters.imu.rate : 200.0;
+  const double fallbackDt = 1.0 / rateHz;
+  const double halfLifeSec = std::max(0.0, parameters.nn.imuEmaHalfLifeMs * 0.001);
+  const double ratioLimit = std::max(1.0, parameters.nn.imuRatioLimit);
+  const Eigen::Vector3d base_g = Eigen::Vector3d::Constant(parameters.imu.sigma_g_c);
+  const Eigen::Vector3d base_a = Eigen::Vector3d::Constant(parameters.imu.sigma_a_c);
+  const Eigen::Vector3d min_g = base_g * parameters.nn.imuSigmaMinFactor;
+  const Eigen::Vector3d max_g = base_g * parameters.nn.imuSigmaMaxFactor;
+  const Eigen::Vector3d min_a = base_a * parameters.nn.imuSigmaMinFactor;
+  const Eigen::Vector3d max_a = base_a * parameters.nn.imuSigmaMaxFactor;
+  Eigen::Vector3d prev_g = base_g;
+  Eigen::Vector3d prev_a = base_a;
+
+  for (int i = 0; i < M; ++i) {
+    double x1, x2, x3, y1, y2, y3;
+    if (!(fi >> x1 >> x2 >> x3 >> y1 >> y2 >> y3)) { intervals.clear(); break; }
+    okvis::Time a0 = (i == 0) ? t0 : imu[static_cast<size_t>(i)].timeStamp;
+    okvis::Time a1;
+    if (i + 1 < M) { a1 = imu[static_cast<size_t>(i + 1)].timeStamp; } else { a1 = t1; }
+    double dt = (a1 - a0).toSec(); if (!(dt > 0.0)) dt = fallbackDt;
+
+    Eigen::Vector3d g_raw(x1, x2, x3);
+    Eigen::Vector3d a_raw(y1, y2, y3);
+    if (isVariance) {
+      g_raw = g_raw.cwiseMax(0.0).cwiseSqrt() / std::sqrt(std::max(dt, 1e-6));
+      a_raw = a_raw.cwiseMax(0.0).cwiseSqrt() / std::sqrt(std::max(dt, 1e-6));
+    }
+    for (int k = 0; k < 3; ++k) {
+      if (!std::isfinite(g_raw[k])) g_raw[k] = (i > 0 ? prev_g[k] : base_g[k]);
+      if (!std::isfinite(a_raw[k])) a_raw[k] = (i > 0 ? prev_a[k] : base_a[k]);
+    }
+    Eigen::Vector3d g_clamped = g_raw.cwiseMax(min_g).cwiseMin(max_g);
+    Eigen::Vector3d a_clamped = a_raw.cwiseMax(min_a).cwiseMin(max_a);
+    for (int k = 0; k < 3; ++k) {
+      const double lo_g = prev_g[k] / ratioLimit, hi_g = prev_g[k] * ratioLimit;
+      const double lo_a = prev_a[k] / ratioLimit, hi_a = prev_a[k] * ratioLimit;
+      g_clamped[k] = std::min(std::max(g_clamped[k], lo_g), hi_g);
+      a_clamped[k] = std::min(std::max(a_clamped[k], lo_a), hi_a);
+    }
+    double alpha = 1.0;
+    if (halfLifeSec > 0.0) {
+      alpha = 1.0 - std::pow(0.5, std::max(0.0, dt) / halfLifeSec);
+      if (alpha < 0.0) 
+        alpha = 0.0;
+      if (alpha > 1.0) 
+        alpha = 1.0;
+    }
+    Eigen::Vector3d g_smooth = prev_g + alpha * (g_clamped - prev_g);
+    Eigen::Vector3d a_smooth = prev_a + alpha * (a_clamped - prev_a);
+
+    PerAxisTableSchedule::Interval I;
+    I.t0 = a0; I.t1 = a1;
+    I.sgg = g_smooth;
+    I.saa = a_smooth;
+    intervals.push_back(I);
+    prev_g = g_smooth; prev_a = a_smooth;
+  }
+  if (intervals.empty()) {
+    return std::shared_ptr<okvis::ceres::ImuNoiseSchedule>();
+  }
+  return std::make_shared<PerAxisTableSchedule>(std::move(intervals));
+}
+
+} // anonymous namespace
+
+
 int main(int argc, char **argv)
 {
   google::InitGoogleLogging(argv[0]);
   FLAGS_stderrthreshold = 0;  // INFO: 0, WARNING: 1, ERROR: 2, FATAL: 3
   FLAGS_colorlogtostderr = 1;
+
 
   if (argc != 3 && argc != 4) {
     LOG(ERROR)<<
@@ -236,15 +510,6 @@ int main(int argc, char **argv)
   okvis::ThreadedKFVio okvis_estimator(parameters);
   signal(SIGINT, sigint_handler);
 
-  struct NullSchedule : public okvis::ceres::ImuNoiseSchedule {
-    bool query(const okvis::Time& t0, const okvis::Time& t1,
-               Eigen::Vector3d* sigma_g_c,
-               Eigen::Vector3d* sigma_a_c,
-               Eigen::Vector3d* alpha_g_out = nullptr,
-               Eigen::Vector3d* alpha_a_out = nullptr) const override {
-      return false;
-    }
-  };
   auto vis_cb = [](uint64_t poseId, size_t camIdx, const okvis::MultiFramePtr& mf,
                    std::vector<Eigen::Matrix2d>& sigmas, std::vector<double>& qs) -> bool {
     if (g_stop.load()) return false;
@@ -271,6 +536,9 @@ int main(int argc, char **argv)
     }
     std::vector<unsigned char> buf;
     buf.resize(n * C * patch * patch);
+    const int G_raw = 7;
+    std::vector<float> geoms;
+    geoms.assign(n * G_raw, 0.0f);
     size_t off = 0;
     for (size_t k = 0; k < n; ++k) {
       Eigen::Vector2d px;
@@ -290,6 +558,56 @@ int main(int argc, char **argv)
           }
         }
       }
+      cv::Mat patchMat(patch, patch, CV_8UC1, cv::Scalar(0));
+      for (int dy = -h; dy < -h + patch; ++dy) {
+        for (int dx = -h; dx < -h + patch; ++dx) {
+          unsigned char v = 0;
+          int xi = x + dx;
+          int yi = y + dy;
+          if (xi >= 0 && yi >= 0 && xi < img.cols && yi < img.rows) {
+            v = img.at<unsigned char>(yi, xi);
+          }
+          int ry = dy + h;
+          int rx = dx + h;
+          patchMat.at<unsigned char>(ry, rx) = v;
+        }
+      }
+      double u1n = 0.0;
+      double v1n = 0.0;
+      double r1 = 0.0;
+      std::shared_ptr<const okvis::cameras::CameraBase> camGeom = mf->geometry(camIdx);
+      if (camGeom && ok) {
+        Eigen::Vector3d dir;
+        if (camGeom->backProject(px, &dir) && std::abs(dir[2]) > 1e-6) {
+          u1n = dir[0] / dir[2];
+          v1n = dir[1] / dir[2];
+          r1 = std::sqrt(u1n * u1n + v1n * v1n);
+        }
+      }
+      cv::Mat gx, gy, mag;
+      cv::Sobel(patchMat, gx, CV_32F, 1, 0, 3);
+      cv::Sobel(patchMat, gy, CV_32F, 0, 1, 3);
+      cv::magnitude(gx, gy, mag);
+      double gradMean = cv::mean(gx)[0];
+      if (!mag.empty()) {
+        gradMean = cv::mean(mag)[0];
+      }
+      cv::Mat corner;
+      cv::cornerMinEigenVal(patchMat, corner, 3, 3);
+      double cornerMean = 0.0;
+      if (!corner.empty()) {
+        cornerMean = cv::mean(corner)[0];
+      }
+      double lumMean = cv::mean(patchMat)[0];
+      float* g = geoms.data() + k * G_raw;
+      g[0] = static_cast<float>(u1n);
+      g[1] = static_cast<float>(v1n);
+      g[2] = static_cast<float>(r1);
+      g[3] = static_cast<float>(gradMean);
+      g[4] = static_cast<float>(cornerMean);
+      g[5] = static_cast<float>(lumMean);
+      const float K_tokens = 256.0f;
+      g[6] = static_cast<float>(k) / K_tokens;
     }
     if (g_stop.load()) return false;
     boost::filesystem::path base = boost::filesystem::current_path();
@@ -315,6 +633,9 @@ int main(int argc, char **argv)
       f.write(reinterpret_cast<const char*>(&Hi), sizeof(int32_t));
       f.write(reinterpret_cast<const char*>(&Wi), sizeof(int32_t));
       f.write(reinterpret_cast<const char*>(buf.data()), buf.size());
+      if (!geoms.empty()) {
+        f.write(reinterpret_cast<const char*>(geoms.data()), geoms.size() * sizeof(float));
+      }
     }
     // Allow overriding python command, e.g. set OKVIS_PYTHON_CMD="wsl python3"
     const char* pyEnv = std::getenv("OKVIS_PYTHON_CMD");
@@ -365,6 +686,8 @@ int main(int argc, char **argv)
     }
     bool okAll = false;
     if (!useDaemon) {
+      const char* devEnv = std::getenv("OKVIS_NN_DEVICE");
+      std::string devArg = devEnv ? std::string(devEnv) : std::string("cpu");
       std::stringstream cmd;
       cmd << pyCmd
           << " \"" << scriptArg << "\""
@@ -373,7 +696,7 @@ int main(int argc, char **argv)
           << " --calibrator_json \"" << calibArg << "\""
           << " --geom_stats \"" << statsArg << "\""
           << " --output_txt \"" << outArg << "\""
-          << " --device cpu";
+          << " --device " << devArg;
       if (g_stop.load()) return false;
       int ret = std::system(cmd.str().c_str());
       okAll = (ret == 0);
@@ -427,11 +750,23 @@ int main(int argc, char **argv)
     }
     return true;
   };
-  auto imu_factory = [](const okvis::ImuMeasurementDeque& imu, const okvis::Time& t0, const okvis::Time& t1) -> std::shared_ptr<okvis::ceres::ImuNoiseSchedule> {
+  auto imu_factory = [&parameters](const okvis::ImuMeasurementDeque& imu, const okvis::Time& t0, const okvis::Time& t1) -> std::shared_ptr<okvis::ceres::ImuNoiseSchedule> {
+    auto sched = BuildImuScheduleFromPython(imu, t0, t1, parameters);
+    if (sched) return sched;
     return std::make_shared<NullSchedule>();
   };
-  okvis_estimator.setVisInferenceCallback(vis_cb);
-  okvis_estimator.setImuNoiseScheduleFactory(imu_factory);
+  if (parameters.nn.enableVisNN) {
+    okvis_estimator.setVisInferenceCallback(vis_cb);
+    LOG(INFO) << "VIS neural network is ENABLED via config(nn.enableVisNN).";
+  } else {
+    LOG(INFO) << "VIS neural network is DISABLED via config(nn.enableVisNN).";
+  }
+  if (parameters.nn.enableImuNN) {
+    okvis_estimator.setImuNoiseScheduleFactory(imu_factory);
+    LOG(INFO) << "IMU neural network is ENABLED via config(nn.enableImuNN).";
+  } else {
+    LOG(INFO) << "IMU neural network is DISABLED via config(nn.enableImuNN).";
+  }
 
   std::unique_ptr<PoseViewer> poseViewer;
   if (parameters.visualization.displayImages) {

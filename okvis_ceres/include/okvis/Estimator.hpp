@@ -248,6 +248,16 @@ class Estimator : public VioBackendInterface
   bool usePerKeySigma2D2D() const { return usePerKeySigma2D2D_; }
   void setPerKeySigmaSource(PerKeySigmaSource s) { perKeySigmaSource_ = s; }
   PerKeySigmaSource perKeySigmaSource() const { return perKeySigmaSource_; }
+
+  // Visual NN usage controls
+  void setVisUseQ(bool v) { visUseQ_ = v; }
+  bool visUseQ() const { return visUseQ_; }
+  void setVisUseSigmaFromNN(bool v) { visUseSigmaFromNN_ = v; }
+  bool visUseSigmaFromNN() const { return visUseSigmaFromNN_; }
+  void setVisQDropThreshold(double v) { visQDropTh_ = v; }
+  double visQDropThreshold() const { return visQDropTh_; }
+  void setVisQWeightMin(double v) { visQWeightMin_ = v; }
+  double visQWeightMin() const { return visQWeightMin_; }
   /**
    * @brief Remove an observation from a landmark, if available.
    * @param landmarkId ID of landmark.
@@ -681,6 +691,12 @@ class Estimator : public VioBackendInterface
 
   bool usePerKeySigma2D2D_ = false;
   PerKeySigmaSource perKeySigmaSource_ = PerKeySigmaSource::Constant;
+
+  // Visual NN usage controls
+  bool visUseQ_ = true;
+  bool visUseSigmaFromNN_ = true;
+  double visQDropTh_ = 0.20;
+  double visQWeightMin_ = 0.10;
 };
 
 }  // namespace okvis

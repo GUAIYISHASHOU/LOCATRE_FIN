@@ -4,6 +4,8 @@ import json
 import os
 import struct
 from pathlib import Path
+import sys
+import time
 
 import numpy as np
 import torch
@@ -123,13 +125,24 @@ def load_fold_models(fold_root: Path, geom_dim: int, device: str):
 def read_input_bin(path: Path):
     with open(path, "rb") as f:
         header = f.read(16)
+        if len(header) != 16:
+            raise RuntimeError("input_bin header size mismatch")
         K, C, H, W = struct.unpack("<4i", header)
         buf = f.read()
-    arr = np.frombuffer(buf, dtype=np.uint8)
-    if arr.size != K*C*H*W:
-        raise RuntimeError("input_bin size mismatch")
-    patches = arr.reshape(K, C, H, W).astype(np.float32) / 255.0
-    return patches
+    base = K * C * H * W
+    if len(buf) < base:
+        raise RuntimeError("input_bin size too small")
+    patch_buf = memoryview(buf)[:base]
+    patches = np.frombuffer(patch_buf, dtype=np.uint8).reshape(K, C, H, W).astype(np.float32) / 255.0
+    extra = len(buf) - base
+    geoms_raw = None
+    if extra > 0:
+        if extra % (4 * K) != 0:
+            raise RuntimeError("input_bin geom size mismatch")
+        G_raw = extra // (4 * K)
+        geom_buf = memoryview(buf)[base:]
+        geoms_raw = np.frombuffer(geom_buf, dtype=np.float32).reshape(K, G_raw)
+    return patches, geoms_raw
 
 
 def main():
@@ -143,35 +156,59 @@ def main():
     ap.add_argument("--logv_min", type=float, default=-5.0)
     ap.add_argument("--logv_max", type=float, default=2.0)
     args = ap.parse_args()
+    t0 = time.time()
+    print(f"VISNN start input={args.input_bin} fold_root={args.fold_root} device={args.device}", flush=True)
 
     device = args.device
     if device.startswith("cuda") and not torch.cuda.is_available():
         device = "cpu"
+    print(f"VISNN device={device}", flush=True)
 
-    patches = read_input_bin(Path(args.input_bin))  # (K,2,H,W)
+    patches, geoms_raw = read_input_bin(Path(args.input_bin))  # (K,2,H,W) and optional (K,G_raw)
     K, C, H, W = patches.shape
+    print(f"VISNN K={K} C={C} H={H} W={W}", flush=True)
 
     stats = np.load(args.geom_stats)
     mean = stats["mean"].astype(np.float32)
     std = stats["std"].astype(np.float32)
-    G = mean.shape[0]
+    G = int(mean.shape[0])
+    print(f"VISNN geom_dim={G}", flush=True)
+
+    # Build normalized geoms: default all zeros (no geometric features).
+    geoms_norm = np.zeros((K, G), dtype=np.float32)
+    if geoms_raw is not None:
+        if geoms_raw.shape[1] == G:
+            # Full 24-D raw geoms.
+            geoms_norm = (geoms_raw.astype(np.float32) - mean) / std
+        elif geoms_raw.shape[1] == 7:
+            # Compact subset: [u1_norm, v1_norm, radius1_norm,
+            #                 grad_mean1, corner_score1, mean_luminance1,
+            #                 token_rank_norm]
+            raw = geoms_raw.astype(np.float32)
+            idx_map = [0, 1, 4, 10, 12, 18, 16]
+            for src, dst in enumerate(idx_map):
+                geoms_norm[:, dst] = (raw[:, src] - mean[dst]) / std[dst]
+        else:
+            print(f"VISNN warning: unsupported geoms_raw dim={geoms_raw.shape[1]}, using zeros", flush=True)
 
     mdls, margs = load_fold_models(Path(args.fold_root), geom_dim=G, device=device)
+    print(f"VISNN models_loaded={len(mdls)}", flush=True)
 
     with open(args.calibrator_json, "r", encoding="utf-8") as f:
         cal = json.load(f)
     ax, bx = float(cal["x"]["alpha"]), float(cal["x"]["beta"])
     ay, by = float(cal["y"]["alpha"]), float(cal["y"]["beta"])
+    print("VISNN calibrator_loaded", flush=True)
 
     patches_t = torch.from_numpy(patches[None, ...]).to(device)  # (1,K,2,H,W)
-    geoms_norm = torch.zeros((1, K, G), dtype=torch.float32, device=device)
+    geoms_t = torch.from_numpy(geoms_norm[None, ...]).to(device)  # (1,K,G)
     num_tok = torch.tensor([K], dtype=torch.long, device=device)
 
     pred_logvars = []
     q_probs = []
     with torch.no_grad():
         for mdl in mdls:
-            lv, ql = mdl(patches_t, geoms_norm, num_tok)
+            lv, ql = mdl(patches_t, geoms_t, num_tok)
             pred_logvars.append(lv.detach().cpu().numpy())  # (1,2)
             q_probs.append(torch.sigmoid(ql).detach().cpu().numpy())  # (1,1)
 
@@ -192,6 +229,7 @@ def main():
         line = f"{vx:.8g} {vy:.8g} {q:.8g}\n"
         for _ in range(K):
             f.write(line)
+    print(f"VISNN wrote {args.output_txt} K={K} elapsed={time.time()-t0:.3f}s", flush=True)
 
 if __name__ == "__main__":
     main()

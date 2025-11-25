@@ -103,6 +103,41 @@ void VioParametersReader::readConfigFile(const std::string& filename) {
       vioParameters_.matching.perKeySigmaSource = src.substr(0, src.find(" "));
     }
   }
+  // optional visual controls
+  if (file["vis"].isMap()) {
+    parseBoolean(file["vis"]["useSigmaFromNN"], vioParameters_.vis.useSigmaFromNN);
+    parseBoolean(file["vis"]["useQ"], vioParameters_.vis.useQ);
+    if (file["vis"]["q_drop_th"].isReal()) {
+      file["vis"]["q_drop_th"] >> vioParameters_.vis.q_drop_th;
+    }
+    if (file["vis"]["q_weight_min"].isReal()) {
+      file["vis"]["q_weight_min"] >> vioParameters_.vis.q_weight_min;
+    }
+  }
+  if (file["q_drop_th"].isReal()) {
+    file["q_drop_th"] >> vioParameters_.vis.q_drop_th;
+  }
+  // optional neural network toggles
+  if (file["nn"].isMap()) {
+    parseBoolean(file["nn"]["enableVisNN"], vioParameters_.nn.enableVisNN);
+    parseBoolean(file["nn"]["enableImuNN"], vioParameters_.nn.enableImuNN);
+    if (file["nn"]["imuSigmaMinFactor"].isReal()) {
+      file["nn"]["imuSigmaMinFactor"] >> vioParameters_.nn.imuSigmaMinFactor;
+    }
+    if (file["nn"]["imuSigmaMaxFactor"].isReal()) {
+      file["nn"]["imuSigmaMaxFactor"] >> vioParameters_.nn.imuSigmaMaxFactor;
+    }
+    if (file["nn"]["imuEmaHalfLifeMs"].isReal()) {
+      file["nn"]["imuEmaHalfLifeMs"] >> vioParameters_.nn.imuEmaHalfLifeMs;
+    }
+    if (file["nn"]["imuRatioLimit"].isReal()) {
+      file["nn"]["imuRatioLimit"] >> vioParameters_.nn.imuRatioLimit;
+    }
+    if (file["nn"]["imuOutputType"].isString()) {
+      std::string s = (std::string)file["nn"]["imuOutputType"];
+      vioParameters_.nn.imuOutputType = s.substr(0, s.find(" "));
+    }
+  }
   // number of IMU frames
   if (file["numImuFrames"].isInt()) {
     file["numImuFrames"] >> vioParameters_.optimization.numImuFrames;

@@ -95,7 +95,7 @@ publishing_options:
 
 # --- VIS per-observation uncertainty (add by you) ---
 vis_uncertainty:
-    enabled: true
+    enabled: false
     # 建议把模型产物放仓库内，便于相对路径；也可以用绝对路径
     root: "./vis_uncertainty"
     calibrator: "./vis_uncertainty/calibrator_oof.json"
@@ -109,6 +109,21 @@ vis_uncertainty:
     frames_dir: "./vis_uncertainty/frames"
     # 文件名模板：{ts:.3f}_cam{cam}.yaml   （例如 1698300000.040_cam0.yaml）
 
+vis:
+    useSigmaFromNN: false
+    useQ: false
+    q_drop_th: 0.20
+    q_weight_min: 0.50
+
 matching:
-    usePerKeySigma2D2D: true
-    perKeySigmaSource: nn
+    usePerKeySigma2D2D: false
+    perKeySigmaSource: constant
+
+nn:
+    enableVisNN: false
+    enableImuNN: false
+    imuOutputType: density
+    imuSigmaMinFactor: 0.5
+    imuSigmaMaxFactor: 10.0
+    imuEmaHalfLifeMs: 15.0
+    imuRatioLimit: 2.0
