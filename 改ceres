@@ -1,0 +1,2 @@
+sudo mv /usr/local/include/ceres_old /usr/local/include/ceres
+sudo mv /usr/local/include/ceres /usr/local/include/ceres_old

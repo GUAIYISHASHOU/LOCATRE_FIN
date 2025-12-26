@@ -46,6 +46,7 @@
 /imu_uncertainty/**/*.json
 /imu_uncertainty/**/*.log
 /imu_uncertainty/**/*.txt
+!/imu_uncertainty/imu_mh/*.json
 !/imu_uncertainty/
 !/imu_uncertainty/**/*.py
 /vis_uncertainty/MH_*/
@@ -59,6 +60,11 @@
 /vis_uncertainty/**/*.npz
 /vis_uncertainty/**/*.json
 /vis_uncertainty/**/*.png
+!/vis_uncertainty/MH_*/
+!/vis_uncertainty/V*/
+!/vis_uncertainty/**/calibrator_oof.json
+!/vis_uncertainty/**/k5_splits.json
+!/vis_uncertainty/**/*geom_stats_24d.npz
 !/vis_uncertainty/
 !/vis_uncertainty/**/*.py
 /mono_cam0/
@@ -79,7 +85,9 @@ vis_uncertainty/*/fold*/best*.pt
 documentation/html/
 
 imu.txt
+okvis.txt
 okvins.txt
-#vis.txt
+vis.txt
+vinsfusion.txt
 完整项目改进代码计划.txt
 代码现状.txt

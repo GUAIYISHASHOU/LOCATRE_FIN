@@ -733,6 +733,14 @@ int main(int argc, char **argv)
         }
       }
     }
+
+    LOG(INFO) << "VIS NN inference pose=" << poseId
+              << " cam=" << camIdx
+              << " n=" << n
+              << " useDaemon=" << (useDaemon ? 1 : 0)
+              << " waitMs=" << waitMs
+              << " okAll=" << okAll;
+
     const double fallbackVar = 0.25;
     for (size_t k = 0; k < n; ++k) {
       Eigen::Matrix2d S = Eigen::Matrix2d::Zero();

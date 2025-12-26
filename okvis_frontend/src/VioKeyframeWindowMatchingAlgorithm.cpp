@@ -122,9 +122,9 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::setMatchingType(
 template<class CAMERA_GEOMETRY_T>
 void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
 
-  LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup mfA=" << mfIdA_
-            << " mfB=" << mfIdB_ << " camA=" << camIdA_ << " camB=" << camIdB_
-            << " fA=" << fA_ << " fB=" << fB_;
+  VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup mfA=" << mfIdA_
+          << " mfB=" << mfIdB_ << " camA=" << camIdA_ << " camB=" << camIdB_
+          << " fA=" << fA_ << " fB=" << fB_;
   // setup stereo triangulator
   // first, let's get the relative uncertainty.
   okvis::kinematics::Transformation T_CaCb;
@@ -148,7 +148,7 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
   // now set the frames and uncertainty
   probabilisticStereoTriangulator_.resetFrames(frameA_, frameB_, camIdA_,
                                                camIdB_, T_CaCb_, UOplus);
-  LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup resetFrames done";
+  VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup resetFrames done";
 
   // prefetch VIS per-observation info via callback for keyframes only
   if (estimator_) {
@@ -160,24 +160,24 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
     if (mfIdB_ != mfIdA_ && estimator_->isKeyframe(mfIdB_)) {
       preB = estimator_->prefetchVisInfo(mfIdB_, camIdB_);
     }
-    LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup prefetchVisInfo keyframes A_isKF="
-              << estimator_->isKeyframe(mfIdA_) << " B_isKF="
-              << (mfIdB_!=mfIdA_ ? estimator_->isKeyframe(mfIdB_) : estimator_->isKeyframe(mfIdA_))
-              << " preA=" << preA << " preB=" << preB;
+    VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup prefetchVisInfo keyframes A_isKF="
+            << estimator_->isKeyframe(mfIdA_) << " B_isKF="
+            << (mfIdB_!=mfIdA_ ? estimator_->isKeyframe(mfIdB_) : estimator_->isKeyframe(mfIdA_))
+            << " preA=" << preA << " preB=" << preB;
   }
-  LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup prefetchVisInfo done";
+  VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup prefetchVisInfo done";
 
   // reset the match counter
   numMatches_ = 0;
   numUncertainMatches_ = 0;
 
   const size_t numA = frameA_->numKeypoints(camIdA_);
-  LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup numA=" << numA;
+  VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup numA=" << numA;
   skipA_.clear();
   skipA_.resize(numA, false);
   raySigmasA_.resize(numA);
-  LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup A arrays prepared matchingType=" << matchingType_
-            << " sameMf=" << (mfIdA_==mfIdB_);
+  VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup A arrays prepared matchingType=" << matchingType_
+          << " sameMf=" << (mfIdA_==mfIdB_);
   // Same-frame 3D2D will be handled via triangulation (no projections), keep going
   if (matchingType_ == Match3D2D && mfIdA_ == mfIdB_) {
     LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup stereo 3D2D enabled via triangulation";
@@ -185,7 +185,7 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
   // calculate projections only once
   if (matchingType_ == Match3D2D) {
     if (mfIdA_ == mfIdB_) {
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D stereo A defaults";
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D stereo A defaults";
       const double defaultStdA3 = 0.5;
       std::fill(raySigmasA_.begin(), raySigmasA_.end(), defaultStdA3 / fA_);
       for (size_t k = 0; k < numA; ++k) {
@@ -193,7 +193,7 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
       }
     } else {
       // Disable heavy 3D2D across different frames for robustness in smoke test
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D cross-frame disabled";
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D cross-frame disabled";
       const double defaultStdA3 = 0.5;
       std::fill(raySigmasA_.begin(), raySigmasA_.end(), defaultStdA3 / fA_);
       for (size_t k = 0; k < numA; ++k) {
@@ -202,11 +202,11 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
     }
   } else {
     const bool usePerKey = estimator_->usePerKeySigma2D2D();
-    LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup A 2D2D usePerKey=" << usePerKey;
+    VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup A 2D2D usePerKey=" << usePerKey;
     if (usePerKey) {
       size_t hitA = 0;
       auto src = estimator_->perKeySigmaSource();
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup A perKey source=" << static_cast<int>(src);
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup A perKey source=" << static_cast<int>(src);
       for (size_t k = 0; k < numA; ++k) {
         double keypointAStdDev = 0.5; // px
         if (src == okvis::Estimator::PerKeySigmaSource::NN) {
@@ -223,27 +223,27 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
         }
         raySigmasA_[k] = keypointAStdDev / fA_;
       }
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup A per-key sigma enabled hits=" << hitA << "/" << numA;
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup A per-key sigma enabled hits=" << hitA << "/" << numA;
     } else {
       const double defaultStdA = 0.5;
       std::fill(raySigmasA_.begin(), raySigmasA_.end(), defaultStdA / fA_);
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup A defaults set";
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup A defaults set";
     }
   }
   const size_t numB = frameB_->numKeypoints(camIdB_);
-  LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup numB=" << numB;
+  VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup numB=" << numB;
   skipB_.clear();
   skipB_.reserve(numB);
   raySigmasB_.resize(numB);
   // do the projections for each keypoint, if applicable
   if (matchingType_ == Match3D2D) {
     if (mfIdA_ == mfIdB_) {
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D stereo B defaults";
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D stereo B defaults";
       const double defaultStdB3 = 0.5;
       std::fill(raySigmasB_.begin(), raySigmasB_.end(), defaultStdB3 / fB_);
       skipB_.assign(numB, false);
     } else {
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D cross-frame B defaults";
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup 3D2D cross-frame B defaults";
       const double defaultStdB3 = 0.5;
       std::fill(raySigmasB_.begin(), raySigmasB_.end(), defaultStdB3 / fB_);
       skipB_.assign(numB, false);
@@ -270,11 +270,11 @@ void VioKeyframeWindowMatchingAlgorithm<CAMERA_GEOMETRY_T>::doSetup() {
         }
         raySigmasB_[k] = keypointBStdDev / fB_;
       }
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup B per-key sigma enabled hits=" << hitB << "/" << numB;
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup B per-key sigma enabled hits=" << hitB << "/" << numB;
     } else {
       const double defaultStdB = 0.5;
       std::fill(raySigmasB_.begin(), raySigmasB_.end(), defaultStdB / fB_);
-      LOG(INFO) << "VioKeyframeWindowMatchingAlgorithm::doSetup B defaults set";
+      VLOG(1) << "VioKeyframeWindowMatchingAlgorithm::doSetup B defaults set";
     }
   }
 

@@ -1,0 +1,165 @@
+1. 24 维几何特征总览
+按脚本里的注释：
+
+前 20 维：token 级（每个匹配点一条）
+后 4 维：帧对级（一帧对一个，广播到所有 token）
+1.1 前 20 维（token 级）
+来自 compute_geom_features_v2(...)：
+
+python
+feat = np.stack([
+    u1n, v1n, u2n, v2n,                     # 1-4
+    r1, r2,                                 # 5-6
+    parallax_px, parallax_deg,              # 7-8
+    inv_depth, cos_theta,                   # 9-10
+    np.array(grad1), np.array(grad2),       # 11-12
+    np.array(corn1), np.array(corn2),       # 13-14
+    scale_change, sampson,                  # 15-16
+    token_rank, delta_t_norm,               # 17-18
+    mean_lum1, mean_lum2,                   # 19-20
+], axis=1)
+结合注释和代码，对应 geoms_desc：
+
+u1_norm
+u1n = x0n[:,0]
+第一帧中该点的归一化 u 坐标（≈ (u - cx)/fx）
+v1_norm
+v1n = x0n[:,1]
+第一帧中的归一化 v 坐标
+u2_norm
+u2n = x2n[:,0]
+第二帧中的归一化 u 坐标
+v2_norm
+v2n = x2n[:,1]
+第二帧中的归一化 v 坐标
+radius1_norm
+r1 = sqrt(u1n² + v1n²)
+第一帧中视线方向到主光轴的角半径（在归一化平面上的半径）
+radius2_norm
+r2 = sqrt(u2n² + v2n²)
+第二帧同理
+parallax_px_token
+parallax_px = ||xy2_px - xy0_px||，再 clip(0, 40)
+单个匹配在像素平面上的视差（像素单位，最多 40 px）
+parallax_deg_token
+构造视线方向：
+python
+v1_dir = [x0n, 1], 归一化
+X_c2 = R @ X_c0 + t
+v2_dir = X_c2 / ||X_c2||
+cos_parallax = dot(v1_dir, v2_dir)
+parallax_deg = clip(acos(cos_parallax) 转度, 0~10)
+单个点的视差角（两视线夹角，单位度，最大 10°）
+inv_depth
+python
+depth = X_c0[:,2]
+inv_depth = 1 / clip(depth, 0.1~100)
+inv_depth[depth < 0.1] = 0
+第一帧相机坐标下的深度倒数，小于 0.1m 的当作 0
+cos_theta_baseline
+python
+baseline_dir = t / ||t||
+cos_theta = dot(v1_dir, baseline_dir)
+第一帧视线与基线方向的夹角余弦（看视差几何是否不利于三角化）
+grad_mean1
+对每个 P0 patch：
+python
+gx = Sobel(p, dx=1,dy=0)
+gy = Sobel(p, dx=0,dy=1)
+grad_mag = sqrt(gx² + gy²)
+grad_mean1 = mean(grad_mag)
+第一帧 patch 的平均梯度幅值（纹理强度）
+grad_mean2
+同上，用第二帧 patch P2，平均梯度幅值
+corner_score1
+mean( cv2.cornerMinEigenVal(P0) )
+第一帧 patch 的角点响应平均值（corner strength）
+corner_score2
+第二帧 patch 的角点响应平均值
+scale_change_log
+scale_change = log( r2/(r1+eps) + eps )
+视野里该点到中心半径的缩放比例的 log，反映尺度变化
+sampson_error
+sampson = sampson_err_norm(x2n, x0n, R, t)
+标准 Sampson 极线残差，越大说明不满足极几何的一致性越差（更像外点）
+token_rank_norm
+token_rank = np.arange(N) / float(K_tokens)
+token 排名归一化，0 表示序列开头，
+下面是按你代码里 compute_geom_features_v2 和 frame_context 整理出来的 24 维几何特征定义，全部出自 
+vis.txt
+ 里的 tools/gen_macro_samples_euroc.py 那一段。
+
+1. 前 20 维：token 级几何/图像特征（每个匹配点一条）
+对应 compute_geom_features_v2(...) 里 feat = np.stack([...], axis=1)，名字在 geoms_desc：
+
+u1_norm
+第一帧归一化坐标 u1n = x0n[:,0]（≈ (u-cx)/fx）。
+v1_norm
+第一帧归一化坐标 v1n = x0n[:,1]。
+u2_norm
+第二帧归一化坐标 u2n = x2n[:,0]。
+v2_norm
+第二帧归一化坐标 v2n = x2n[:,1]。
+radius1_norm
+r1 = sqrt(u1n² + v1n²)，第一帧视线到主光轴的角半径。
+radius2_norm
+r2 = sqrt(u2n² + v2n²)，第二帧同理。
+parallax_px_token
+parallax_px = ||xy2_px - xy0_px||，像素视差，clip 到 [0,40]。
+parallax_deg_token
+由视线 v1_dir 与第二帧 3D 点方向 v2_dir 的夹角得到：
+parallax_deg = acos(dot(v1_dir, v2_dir)) 转度，clip 到 [0,10]。
+inv_depth
+第一帧相机坐标下深度的倒数：
+depth = X_c0[:,2]，inv_depth = 1 / clip(depth, 0.1~100)，小于 0.1m 的置 0。
+cos_theta_baseline
+第一帧视线与基线方向的余弦：
+baseline_dir = t/||t||，cos_theta = dot(v1_dir, baseline_dir)。
+grad_mean1
+第一帧 patch P0 的平均梯度幅值：Sobel x,y → sqrt(gx²+gy²) 取均值。
+grad_mean2
+第二帧 patch P2 的平均梯度幅值，同上。
+corner_score1
+第一帧 patch 上 cv2.cornerMinEigenVal 的平均值。
+corner_score2
+第二帧 patch 上 cornerMinEigenVal 的平均值。
+scale_change_log
+尺度变化 proxy：scale_change = log( r2/(r1+eps) + eps )。
+sampson_error
+Sampson 极线残差：sampson = sampson_err_norm(x2n, x0n, R, t)。
+token_rank_norm
+token 排名归一化：token_rank = np.arange(N) / float(K_tokens)（0～K_tokens/K_tokens）。
+delta_t_token_sec
+所有 token 都填当前帧对的时间间隔（秒）：
+delta_t_norm = np.full(N, delta_t)。
+mean_luminance1
+第一帧 patch 的平均亮度：mean_lum1 = [p.mean() for p in P0]。
+mean_luminance2
+第二帧 patch 的平均亮度：mean_lum2 = [p.mean() for p in P2]。
+2. 后 4 维：帧对级上下文（对整帧对一条，广播到所有 token）
+在 generate_macro_samples_euroc 里：
+
+python
+frame_context = np.array([
+    pair_type,      # 1=KF, 0=Obs, -1=Default
+    j - i,          # 帧索引间隔
+    delta_t,        # 时间间隔(秒)
+    para_pair       # 该帧对匹配的中位数像素视差
+], dtype=np.float32)
+frame_context_expanded = np.tile(frame_context, (geom_20d.shape[0], 1))
+geom_24d = np.concatenate([geom_20d, frame_context_expanded], axis=1)
+对应 geoms_desc 的 21–24 维：
+
+pair_type(1=KF,0=Obs,-1=Default)
+帧对类型：关键帧对/观测对/默认。
+delta_frames_pair
+帧索引差：j - i（单位：帧）。
+delta_t_pair_sec
+帧对时间间隔 delta_t（秒）。
+parallax_px_median_pair
+该帧对所有匹配的像素视差中位数：
+如果之前没算 para_pair，就用 median_pixel_parallax(q0_final, u2_obs_final) 现算。
+这就是训练时 geom_raw 的完整 24 维定义。
+后面在 C++ 里，只要你能为每个 patch 复现这些量（同样的坐标、单位和 clip 逻辑），再用 
+geom_stats_24d.npz
+ 做 (geom_raw - mean)/std，就和训练输入完全对齐了。

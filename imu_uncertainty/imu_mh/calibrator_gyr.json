@@ -1,0 +1,23 @@
+{
+  "route": "gyr",
+  "axes": [
+    {
+      "alpha": 1.0,
+      "beta": 0.16122747213194089
+    },
+    {
+      "alpha": 1.0,
+      "beta": 0.16122747213194089
+    },
+    {
+      "alpha": 1.0,
+      "beta": 0.16122747213194089
+    }
+  ],
+  "info": {
+    "source": "oof_offset",
+    "mode": "cov_overall@0.67",
+    "lambda": 1.0,
+    "beta_min": 0.0
+  }
+}
