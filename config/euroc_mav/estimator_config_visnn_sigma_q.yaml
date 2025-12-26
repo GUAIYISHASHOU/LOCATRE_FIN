@@ -1,0 +1,130 @@
+%YAML:1.0
+
+# Estimator config for Euroc MAV + VISNN (dynamic sigma + q-weighting)
+
+verbosity: "INFO"
+
+use_fej: true
+integration: "rk4"
+use_stereo: true
+max_cameras: 2
+
+calib_cam_extrinsics: true
+calib_cam_intrinsics: true
+calib_cam_timeoffset: true
+calib_imu_intrinsics: false
+calib_imu_g_sensitivity: false
+
+max_clones: 11
+max_slam: 50
+max_slam_in_update: 25
+max_msckf_in_update: 40
+dt_slam_delay: 1
+
+gravity_mag: 9.81
+
+feat_rep_msckf: "GLOBAL_3D"
+feat_rep_slam: "ANCHORED_MSCKF_INVERSE_DEPTH"
+feat_rep_aruco: "ANCHORED_MSCKF_INVERSE_DEPTH"
+
+# zero velocity update parameters we can use
+# we support either IMU-based or disparity detection.
+try_zupt: false
+zupt_chi2_multipler: 0
+zupt_max_velocity: 0.1
+zupt_noise_multiplier: 10
+zupt_max_disparity: 0.5
+zupt_only_at_beginning: false
+
+# ==================================================================
+# ==================================================================
+
+sim_traj_path: "/mnt/f/LOCATE4/open_vins-master/ov_data/sim/udel_gore.txt"
+
+sim_seed_state_init: 0
+sim_seed_preturb: 0
+sim_seed_measurements: 0
+sim_do_perturbation: false
+sim_distance_threshold: 1.2
+sim_freq_cam: 10.0
+sim_freq_imu: 400.0
+sim_min_feature_gen_dist: 5.0
+sim_max_feature_gen_dist: 10.0
+
+init_window_time: 2.0
+init_imu_thresh: 1.5
+init_max_disparity: 10.0
+init_max_features: 50
+
+init_dyn_use: true
+init_dyn_mle_opt_calib: false
+init_dyn_mle_max_iter: 50
+init_dyn_mle_max_time: 0.05
+init_dyn_mle_max_threads: 6
+init_dyn_num_pose: 6
+init_dyn_min_deg: 10.0
+
+init_dyn_inflation_ori: 10
+init_dyn_inflation_vel: 100
+init_dyn_inflation_bg: 10
+init_dyn_inflation_ba: 100
+init_dyn_min_rec_cond: 1e-12
+
+init_dyn_bias_g: [ 0.0, 0.0, 0.0 ]
+init_dyn_bias_a: [ 0.0, 0.0, 0.0 ]
+
+# ==================================================================
+# ==================================================================
+
+record_timing_information: false
+record_timing_filepath: "/tmp/traj_timing_visnn_sigma_q.txt"
+
+save_total_state: true
+filepath_est: "/mnt/f/LOCATE4/open_vins-master/output/visnn_sigma_q_est.txt"
+filepath_std: "/mnt/f/LOCATE4/open_vins-master/output/visnn_sigma_q_std.txt"
+filepath_gt: "/mnt/f/LOCATE4/open_vins-master/output/visnn_sigma_q_gt.txt"
+
+use_klt: true
+num_pts: 200
+fast_threshold: 20
+grid_x: 5
+grid_y: 5
+min_px_dist: 10
+knn_ratio: 0.70
+track_frequency: 21.0
+downsample_cameras: false
+num_opencv_threads: 4
+histogram_method: "HISTOGRAM"
+
+use_aruco: false
+num_aruco: 1024
+downsize_aruco: true
+
+up_msckf_sigma_px: 1
+up_msckf_chi2_multipler: 1
+up_slam_sigma_px: 1
+up_slam_chi2_multipler: 1
+up_aruco_sigma_px: 1
+up_aruco_chi2_multipler: 1
+
+use_mask: false
+
+relative_config_imu: "kalibr_imu_chain.yaml"
+relative_config_imucam: "kalibr_imucam_chain.yaml"
+
+# VISNN options: dynamic sigma + q-weighting
+visnn_enable: true
+visnn_use_sigma_dyn: true
+visnn_use_q_weighting: true
+visnn_use_server: true
+visnn_tmp_dir: "/mnt/f/LOCATE4/open_vins-master/vis_uncertainty/work/queue"
+visnn_fold_root: "/mnt/f/LOCATE4/open_vins-master/vis_uncertainty/MH_01_easy"
+visnn_calibrator_json: "/mnt/f/LOCATE4/open_vins-master/vis_uncertainty/MH_01_easy/calibrator_oof.json"
+visnn_geom_stats: "/mnt/f/LOCATE4/open_vins-master/vis_uncertainty/MH_01_easy/MH_01_easy_geom_stats_24d.npz"
+visnn_sigma_min: 0.5
+visnn_sigma_max: 5.0
+visnn_q_min: 0.1
+visnn_q_drop_th: 0.20
+visnn_q_weight_min: 0.50
+visnn_kf_enable: false
+visnn_kf_frame_step: 1
