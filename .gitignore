@@ -40,8 +40,16 @@ log/
 *.engine
 
 output/
-imu_uncertainty/
-vis_uncertainty/
+imu_uncertainty/*
+!imu_uncertainty/predict_once.py
+!imu_uncertainty/serve_imu_daemon.py
+!imu_uncertainty/imu_mh/
+!imu_uncertainty/imu_mh/**
+imu_uncertainty/imu_mh/runs/
+imu_uncertainty/imu_mh/runs/**
+vis_uncertainty/*
+!vis_uncertainty/predict_once.py
+!vis_uncertainty/predict_server.py
 
 debug_imu.bin
 debug_imu.txt
@@ -57,3 +65,11 @@ visnn_openvins_代码修改计划.md
 修改计划.md
 运行命令.txt
 验证计划.txt
+
+.trae/
+.windsurf/
+
+__pycache__/
+*.pyc
+
+build_fix/

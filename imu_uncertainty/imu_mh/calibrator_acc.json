@@ -1,0 +1,23 @@
+{
+  "route": "acc",
+  "axes": [
+    {
+      "alpha": 1.0,
+      "beta": 0.07528356090733723
+    },
+    {
+      "alpha": 1.0,
+      "beta": 0.07528356090733723
+    },
+    {
+      "alpha": 1.0,
+      "beta": 0.07528356090733723
+    }
+  ],
+  "info": {
+    "source": "oof_offset",
+    "mode": "cov_overall@0.68",
+    "lambda": 1.0,
+    "beta_min": 0.0
+  }
+}
